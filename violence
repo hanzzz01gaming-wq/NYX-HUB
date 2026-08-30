@@ -1,0 +1,436 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local PLAYER = Players.LocalPlayer
+local GUI = PLAYER:WaitForChild("PlayerGui")
+local CAMERA = workspace.CurrentCamera
+
+local KILLER_MARKER_NAME = "Lookscriptkiller"
+local AUTO_AIM_ENABLED = true
+
+local FireRemote =
+    ReplicatedStorage
+    :WaitForChild("Remotes")
+    :WaitForChild("Items")
+    :WaitForChild("Twist of Fate")
+    :WaitForChild("Fire")
+
+--------------------------------------------------
+-- CHARACTER
+--------------------------------------------------
+
+local function GetCharacter()
+    return PLAYER.Character
+end
+
+--------------------------------------------------
+-- CARI BAGIAN BADAN KILLER
+--------------------------------------------------
+
+local function GetKillerBody(character)
+    if not character then
+        return nil
+    end
+
+    -- Prioritas: bagian tengah badan
+    local body =
+        character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("Torso")
+        or character:FindFirstChild("LowerTorso")
+
+    if body then
+        return body
+    end
+
+    -- Fallback
+    return character:FindFirstChild("HumanoidRootPart")
+end
+
+--------------------------------------------------
+-- CARI KILLER TERDEKAT
+--------------------------------------------------
+
+local function GetKiller()
+    local myChar = GetCharacter()
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if not myHRP then
+        return nil
+    end
+
+    local nearestBody = nil
+    local nearestDistance = math.huge
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= PLAYER then
+
+            local char = player.Character
+
+            if char and char:FindFirstChild(KILLER_MARKER_NAME, true) then
+
+                local body = GetKillerBody(char)
+
+                if body then
+                    local distance =
+                        (body.Position - myHRP.Position).Magnitude
+
+                    if distance < nearestDistance then
+                        nearestDistance = distance
+                        nearestBody = body
+                    end
+                end
+            end
+        end
+    end
+
+    return nearestBody
+end
+
+--------------------------------------------------
+-- ARAH KE BADAN KILLER
+--------------------------------------------------
+
+local function GetAimDirection()
+    if not AUTO_AIM_ENABLED then
+        return CAMERA.CFrame.LookVector
+    end
+
+    local myChar = GetCharacter()
+    local myHRP =
+        myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    if not myHRP then
+        return CAMERA.CFrame.LookVector
+    end
+
+    local killerBody = GetKiller()
+
+    if killerBody then
+
+        -- Target tepat ke posisi badan killer
+        local direction =
+            killerBody.Position - myHRP.Position
+
+        if direction.Magnitude > 0.001 then
+            return direction.Unit
+        end
+    end
+
+    return CAMERA.CFrame.LookVector
+end
+
+--------------------------------------------------
+-- SHOOT
+--------------------------------------------------
+
+local function Shoot()
+
+    local char = GetCharacter()
+
+    if not char then
+        return
+    end
+
+    local twist =
+        char:FindFirstChild("Twist of Fate")
+
+    if not twist then
+        return
+    end
+
+    local rightArm =
+        twist:FindFirstChild("Right Arm")
+
+    if not rightArm then
+        return
+    end
+
+    local gun =
+        rightArm:FindFirstChild("EmperorGun")
+
+    if not gun then
+        return
+    end
+
+    local direction = GetAimDirection()
+
+    -- Format remote tetap sama seperti client asli
+    FireRemote:FireServer(
+        gun,
+        direction
+    )
+end
+
+--------------------------------------------------
+-- AUTO AIM BUTTON
+--------------------------------------------------
+
+if GUI:FindFirstChild("AutoAimToggleUI") then
+    GUI.AutoAimToggleUI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+
+ScreenGui.Name = "AutoAimToggleUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = GUI
+
+local ToggleButton = Instance.new("TextButton")
+
+ToggleButton.Name = "ToggleButton"
+
+-- TENGAH LAYAR
+ToggleButton.AnchorPoint =
+    Vector2.new(0.5, 0.5)
+
+ToggleButton.Position =
+    UDim2.new(0.5, 0, 0.5, 0)
+
+ToggleButton.Size =
+    UDim2.new(0, 150, 0, 55)
+
+ToggleButton.BackgroundColor3 =
+    Color3.fromRGB(45, 190, 75)
+
+ToggleButton.BorderSizePixel = 0
+
+ToggleButton.Text =
+    "AUTO AIM : ON"
+
+ToggleButton.TextColor3 =
+    Color3.fromRGB(255, 255, 255)
+
+ToggleButton.TextSize = 16
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.AutoLocalize = false
+ToggleButton.ZIndex = 10
+ToggleButton.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+
+Corner.CornerRadius =
+    UDim.new(0, 12)
+
+Corner.Parent = ToggleButton
+
+local Stroke = Instance.new("UIStroke")
+
+Stroke.Thickness = 2
+Stroke.Color =
+    Color3.fromRGB(255, 255, 255)
+
+Stroke.Transparency = 0.15
+Stroke.Parent = ToggleButton
+
+--------------------------------------------------
+-- UPDATE BUTTON
+--------------------------------------------------
+
+local function UpdateButton()
+
+    if AUTO_AIM_ENABLED then
+
+        ToggleButton.Text =
+            "AUTO AIM : ON"
+
+        ToggleButton.BackgroundColor3 =
+            Color3.fromRGB(45, 190, 75)
+
+    else
+
+        ToggleButton.Text =
+            "AUTO AIM : OFF"
+
+        ToggleButton.BackgroundColor3 =
+            Color3.fromRGB(190, 55, 55)
+
+    end
+end
+
+--------------------------------------------------
+-- DRAG + CLICK / TOUCH
+--------------------------------------------------
+
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPosition = nil
+local moved = false
+
+ToggleButton.InputBegan:Connect(function(input)
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        dragging = true
+        moved = false
+
+        dragInput = input
+        dragStart = input.Position
+        startPosition = ToggleButton.Position
+    end
+end)
+
+ToggleButton.InputChanged:Connect(function(input)
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+
+    if not dragging then
+        return
+    end
+
+    if input ~= dragInput then
+        return
+    end
+
+    local delta =
+        input.Position - dragStart
+
+    if math.abs(delta.X) > 8
+        or math.abs(delta.Y) > 8 then
+
+        moved = true
+    end
+
+    ToggleButton.Position =
+        UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1
+        and input.UserInputType ~= Enum.UserInputType.Touch then
+        return
+    end
+
+    if not dragging then
+        return
+    end
+
+    dragging = false
+
+    -- Kalau tidak digeser = toggle
+    if not moved then
+
+        AUTO_AIM_ENABLED =
+            not AUTO_AIM_ENABLED
+
+        UpdateButton()
+    end
+end)
+
+--------------------------------------------------
+-- CARI TOMBOL TEMBAK ASLI
+--------------------------------------------------
+
+local connectedShootButtons = {}
+
+local function ConnectShootButton(button)
+
+    if not button then
+        return
+    end
+
+    if connectedShootButtons[button] then
+        return
+    end
+
+    connectedShootButtons[button] = true
+
+    button.InputBegan:Connect(function(input)
+
+        if input.UserInputType ==
+            Enum.UserInputType.Touch then
+
+            Shoot()
+        end
+    end)
+end
+
+local function ScanForShootButton()
+
+    local survivorMob =
+        GUI:FindFirstChild("Survivor-mob")
+
+    if not survivorMob then
+        return
+    end
+
+    for _, object in ipairs(
+        survivorMob:GetDescendants()
+    ) do
+
+        if object:IsA("ImageButton")
+            and object.Name == "Gui-mob" then
+
+            ConnectShootButton(object)
+        end
+    end
+end
+
+ScanForShootButton()
+
+--------------------------------------------------
+-- DETEKSI BUTTON TEMBAK YANG MUNCUL KEMUDIAN
+--------------------------------------------------
+
+GUI.DescendantAdded:Connect(function(object)
+
+    if object:IsA("ImageButton")
+        and object.Name == "Gui-mob" then
+
+        ConnectShootButton(object)
+    end
+end)
+
+--------------------------------------------------
+-- PC MOUSE
+--------------------------------------------------
+
+UserInputService.InputBegan:Connect(
+    function(input, processed)
+
+        if processed then
+            return
+        end
+
+        if input.UserInputType ==
+            Enum.UserInputType.MouseButton1 then
+
+            Shoot()
+        end
+    end
+)
+
+--------------------------------------------------
+-- RESPAWN
+--------------------------------------------------
+
+PLAYER.CharacterAdded:Connect(function()
+
+    task.wait(0.5)
+
+    ScanForShootButton()
+end)
+
+--------------------------------------------------
+-- START
+--------------------------------------------------
+
+      UpdateButton()
